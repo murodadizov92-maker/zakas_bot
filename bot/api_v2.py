@@ -258,7 +258,7 @@ async def cors_mw(request, handler):
     return resp
 
 
-PUBLIC = {"/api/v2/check", "/api/v2/login", "/api/v2/tg-login"}
+PUBLIC = {"/api/v2/check", "/api/v2/login", "/api/v2/tg-login", "/api/v2/catalog"}
 
 
 @web.middleware
@@ -342,6 +342,23 @@ async def h_me(request):
 
 
 # ------------------------------------------------------------------ katalog va buyurtma
+async def h_catalog(request):
+    """Ochiq katalog: 3D do'kon uchun faqat nom, kategoriya va rasm (narx yo'q)."""
+    async with db.pool.acquire() as c:
+        rows = await c.fetch(
+            "select id,name,category,image_url from products "
+            "where active and image_url is not null and image_url <> '' order by sort,id"
+        )
+    items = [
+        {"id": r["id"], "name": r["name"], "category": r["category"], "image": r["image_url"]}
+        for r in rows
+    ]
+    return web.json_response(
+        {"ok": True, "items": items},
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
 async def h_products(request):
     extra = {}
     async with db.pool.acquire() as c:
@@ -1035,6 +1052,7 @@ def add_routes(app: web.Application):
     r.add_post("/api/v2/check", h_check)
     r.add_post("/api/v2/login", h_login)
     r.add_get("/api/v2/me", h_me)
+    r.add_get("/api/v2/catalog", h_catalog)
     r.add_get("/api/v2/products", h_products)
     r.add_post("/api/v2/order", h_order)
     r.add_get("/api/v2/orders", h_my_orders)
