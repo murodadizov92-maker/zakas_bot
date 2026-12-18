@@ -612,6 +612,22 @@ async def h_product_update(request):
     return web.json_response({"ok": True}) if r else err("not_found", 404)
 
 
+async def h_products_bulk(request):
+    """Ko'p mahsulotni birdaniga yoqish/o'chirish (Tekshirish bo'limi). O'chirilgan mahsulot bazada qoladi, faqat ko'rinmaydi."""
+    data = await request.json()
+    try:
+        ids = sorted({int(x) for x in data.get("ids") or []})
+    except (TypeError, ValueError):
+        return err("bad_ids")
+    if not ids or "active" not in data:
+        return err("nothing_to_update")
+    async with db.pool.acquire() as c:
+        n = await c.fetchval(
+            "with u as (update products set active=$1 where id = any($2::int[]) returning 1) select count(*) from u",
+            bool(data["active"]), ids)
+    return web.json_response({"ok": True, "updated": n})
+
+
 _HOMO = str.maketrans("АВЕКМНОРСТХаеорсх", "ABEKMHOPCTXaeopcx")  # kirill → o'xshash lotin harflar (ЕZOZ = EZOZ)
 
 
@@ -1060,6 +1076,7 @@ def add_routes(app: web.Application):
     r.add_post("/api/v2/admin/users", h_user_add)
     r.add_post("/api/v2/admin/users/{id}", h_user_update)
     r.add_get("/api/v2/admin/products", h_admin_products)
+    r.add_post("/api/v2/admin/products-bulk", h_products_bulk)
     r.add_post("/api/v2/admin/products/{id}", h_product_update)
     r.add_post("/api/v2/admin/products/{id}/image", h_product_image)
     r.add_post("/api/v2/admin/import-excel", h_import_excel)

@@ -253,6 +253,7 @@ const ERR = {
 };
 const WD = ["Ya","Du","Se","Cho","Pa","Ju","Sh"];
 const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const fmt = n => Math.round(n).toLocaleString("ru").replace(/\u00a0/g, " ");
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const clean = n => n.replace(/\s*\*[^*]*\*\s*$/, "").trim();
@@ -568,12 +569,12 @@ async function viewControl() {
 
 // ---------------------------------------------------------------- ADMIN
 function viewAdmin() {
-  const T = [["users","Foydalanuvchilar"],["prices","Narxlar"],["time","Vaqt"],["days","Kunlar"],["orders","Buyurtmalar"]];
+  const T = [["users","Foydalanuvchilar"],["prices","Narxlar"],["chk","Tekshirish"],["time","Vaqt"],["days","Kunlar"],["orders","Buyurtmalar"]];
   $("#view").innerHTML = `<div class="page"><h2>Sozlamalar</h2><div class="tabs">${T.map(([k, l]) => `<button class="chip ${S.adminTab === k ? "on" : ""}" data-a="${k}">${l}</button>`).join("")}</div>
     <div id="ad"></div><button class="btn gray" style="margin-top:20px" id="lo">Chiqish</button></div>`;
   $(".tabs").onclick = e => { const b = e.target.closest("[data-a]"); if (b) { S.adminTab = b.dataset.a; viewAdmin(); } };
   $("#lo").onclick = () => { if (confirm("Hisobdan chiqasizmi?")) logout(); };
-  ({ users: admUsers, prices: admPrices, time: admTime, days: admDays, orders: admOrders })[S.adminTab]();
+  ({ users: admUsers, prices: admPrices, chk: admCheck, time: admTime, days: admDays, orders: admOrders })[S.adminTab]();
 }
 async function admUsers() {
   const el = $("#ad"); el.innerHTML = `<div class="load">Yuklanmoqda…</div>`;
@@ -592,6 +593,52 @@ async function admUsers() {
       else body = { active: !u.active };
       try { await api("/admin/users/" + id, { body }); admUsers(); } catch (er) { toast(say(er)); } };
   } catch (e) { el.innerHTML = `<div class="err">${esc(say(e))}</div>`; }
+}
+// Tekshirish: rasmsiz (yoki hamma) mahsulotlarni ko'rib, yo'qlarini birdaniga yashirish. Bazadan o'chmaydi — keyin qaytarib yoqsa bo'ladi.
+async function admCheck() {
+  const el = $("#ad"); el.innerHTML = `<div class="load">Yuklanmoqda…</div>`;
+  let products, mode = "noimg", ch = {};                    // ch: {id: yangi active} — hali saqlanmagan o'zgarishlar
+  try { products = (await api("/admin/products")).products; } catch (e) { el.innerHTML = `<div class="err">${esc(say(e))}</div>`; return; }
+  const on = p => (p.id in ch ? ch[p.id] : p.active);
+  const lat = t => String(t).toLowerCase().replace(/[а-яёғқўҳ]/g, c => ({а:"a",б:"b",в:"v",г:"g",ғ:"g",д:"d",е:"e",ё:"yo",ж:"j",з:"z",и:"i",й:"y",к:"k",қ:"q",л:"l",м:"m",н:"n",о:"o",п:"p",р:"r",с:"s",т:"t",у:"u",ў:"o",ф:"f",х:"x",ҳ:"h",ц:"s",ч:"ch",ш:"sh",щ:"sh",ъ:"",ы:"i",ь:"",э:"e",ю:"yu",я:"ya"})[c] ?? c).replace(/c/g, "s");
+  el.innerHTML = `<div class="box"><b>Mahsulotlarni tekshirish</b><div class="mut">Bor mahsulotga ✓ qo'ying, yo'gidan olib tashlang va «Saqlash»ni bosing. Belgisizlari zakas botda, MC Xodim'da va katalogda ko'rinmaydi. Bazadan o'chmaydi — keyin «O'chirilganlar»dan qaytarib yoqsa bo'ladi.</div>
+    <div id="ckst" class="mut" style="margin-top:8px"></div></div>
+    <div class="tabs" id="ckm" style="margin-bottom:8px"><button class="chip" data-m="noimg">Rasmsiz</button><button class="chip" data-m="off">O'chirilganlar</button><button class="chip" data-m="all">Hammasi</button></div>
+    <input id="cks" class="inp" placeholder="Mahsulot qidirish…"><div id="ckl"></div>
+    <div id="ckbar" style="position:sticky;bottom:76px;z-index:5;display:none"><button class="btn" id="cksv"></button><button class="btn gray sm" id="ckx" style="margin-top:6px">Bekor qilish</button></div>`;
+  const stat = () => { const a = products.filter(p => p.active), ni = a.filter(p => !p.image).length;
+    $("#ckst").innerHTML = `Faol: <b>${a.length}</b> · shundan rasmsiz: <b>${ni}</b> · O'chirilgan: <b>${products.length - a.length}</b>`;
+    const n = Object.keys(ch).length; $("#ckbar").style.display = n ? "block" : "none"; $("#cksv").textContent = `💾 Saqlash (${n} ta o'zgarish)`; };
+  const draw = () => {
+    $$("#ckm [data-m]").forEach(b => b.classList.toggle("on", b.dataset.m === mode));
+    const q = lat($("#cks").value.trim());
+    const l = products.filter(p => (mode === "all" || (mode === "off" ? !p.active : (!p.image && p.active))) && (!q || lat(clean(p.name)).includes(q)));
+    const cats = [...new Set(l.map(p => p.category))];
+    $("#ckl").innerHTML = l.length ? cats.map(c => { const g = l.filter(p => p.category === c), n = g.filter(on).length;
+      return `<div class="line" style="margin-top:10px"><b>${esc(c)}</b><span class="mut">${n}/${g.length} bor <button class="chip" data-all="${esc(c)}" style="padding:4px 10px;margin-left:6px">${n ? "Hammasi yo'q" : "Hammasi bor"}</button></span></div>` +
+        g.map(p => `<label class="box" style="display:flex;gap:10px;align-items:center;margin-bottom:6px;${p.id in ch ? "outline:2px solid var(--red)" : ""}">
+          <input type="checkbox" data-id="${p.id}" ${on(p) ? "checked" : ""} style="width:24px;height:24px;flex:none">
+          ${p.image ? `<img src="${esc(p.image)}" style="width:40px;height:40px;object-fit:contain;border-radius:8px;flex:none" loading="lazy">` : `<span style="width:40px;height:40px;border-radius:8px;background:#f1edea;flex:none;display:flex;align-items:center;justify-content:center;color:#b9aea8;font-size:11px">rasm<br>yo'q</span>`}
+          <span style="flex:1;min-width:0">${esc(clean(p.name))}</span></label>`).join(""); }).join("")
+      : `<div class="mut" style="padding:20px 4px;text-align:center">${mode === "noimg" ? "Rasmsiz faol mahsulot qolmadi 👍" : "Hech narsa topilmadi"}</div>`;
+    stat(); };
+  const set = (p, v) => { if (v === p.active) delete ch[p.id]; else ch[p.id] = v; };
+  $("#ckm").onclick = e => { const b = e.target.closest("[data-m]"); if (b) { mode = b.dataset.m; draw(); } };
+  $("#cks").oninput = draw;
+  $("#ckl").onchange = e => { const i = e.target.closest("[data-id]"); if (!i) return; set(products.find(p => p.id == i.dataset.id), i.checked); draw(); };
+  $("#ckl").onclick = e => { const b = e.target.closest("[data-all]"); if (!b) return; e.preventDefault();
+    const ids = $$("#ckl [data-id]").map(i => +i.dataset.id), g = products.filter(p => p.category === b.dataset.all && ids.includes(p.id)), v = !g.some(on);
+    g.forEach(p => set(p, v)); draw(); };
+  $("#ckx").onclick = () => { ch = {}; draw(); };
+  $("#cksv").onclick = async () => {
+    const offIds = Object.keys(ch).filter(k => !ch[k]).map(Number), onIds = Object.keys(ch).filter(k => ch[k]).map(Number);
+    if (offIds.length && !confirm(`${offIds.length} ta mahsulot yashiriladi${onIds.length ? `, ${onIds.length} tasi qaytariladi` : ""}. Davom etamizmi?`)) return;
+    $("#cksv").disabled = true;
+    try { if (offIds.length) await api("/admin/products-bulk", { body: { ids: offIds, active: false } });
+      if (onIds.length) await api("/admin/products-bulk", { body: { ids: onIds, active: true } });
+      products.forEach(p => { if (p.id in ch) p.active = ch[p.id]; }); ch = {}; toast("✅ Saqlandi"); draw();
+    } catch (e) { toast(say(e)); } finally { $("#cksv").disabled = false; } };
+  draw();
 }
 async function admPrices() {
   const el = $("#ad"); el.innerHTML = `<div class="load">Yuklanmoqda…</div>`;
